@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BrassNote - 吹奏楽部 練習ノート & チューナー</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Noto Sans JP & Inter -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      background-color: #f8fafc;
+    }
+    /* カスタムスクロールバー */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    
+    /* チューナーの針アニメーション */
+    .tuner-needle {
+      transition: transform 0.1s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-origin: bottom center;
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- トースト通知（alertの代替） -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- 削除確認モーダル（confirmの代替） -->
+  <div id="confirm-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 transform transition-all">
+      <div class="flex items-center gap-3 text-rose-600 mb-3">
+        <i class="fa-solid fa-triangle-exclamation text-xl"></i>
+        <h3 class="text-lg font-bold">記録の削除</h3>
+      </div>
+      <p class="text-sm text-slate-600 mb-6">この練習記録と関連する録画・録音データを完全に削除しますか？この操作は取り消せません。</p>
+      <div class="flex justify-end gap-3">
+        <button id="cancel-delete-btn" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">キャンセル</button>
+        <button id="confirm-delete-btn" class="px-4 py-2 rounded-xl text-sm font-medium bg-rose-600 text-white hover:bg-rose-700 shadow-sm transition">削除する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ヘッダー -->
+  <header class="bg-gradient-to-r from-indigo-900 via-blue-900 to-slate-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-amber-400 text-indigo-950 flex items-center justify-center font-bold text-lg shadow-inner">
+          <i class="fa-solid fa-music"></i>
+        </div>
+        <div>
+          <h1 class="font-bold text-lg tracking-tight leading-none">BrassNote</h1>
+          <p class="text-[11px] text-amber-300/90 font-medium mt-0.5">吹奏楽部 練習・演奏サポート</p>
+        </div>
+      </div>
+
+      <!-- ユーザー情報 & ログインボタン -->
+      <div id="auth-section" class="flex items-center gap-3">
+        <button id="login-btn" class="bg-white text-slate-800 hover:bg-slate-100 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-sm flex items-center gap-2 transition">
+          <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google" class="w-4 h-4">
+          <span>Googleでログイン</span>
+        </button>
+
+        <div id="user-profile" class="hidden items-center gap-2.5">
+          <img id="user-avatar" src="" alt="Avatar" class="w-8 h-8 rounded-full border-2 border-amber-400 object-cover" onerror="this.src='https://placehold.co/64x64/1e1b4b/fbbf24?text=User'">
+          <span id="user-name" class="text-xs sm:text-sm font-medium hidden sm:inline truncate max-w-[120px]"></span>
+          <button id="logout-btn" class="text-xs bg-white/10 hover:bg-white/20 px-2.5 py-1.5 rounded-lg transition" title="ログアウト">
+            <i class="fa-solid fa-right-from-bracket"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- メインコンテンツ -->
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-6">
+    
+    <!-- 未ログイン時のウェルカム画面 -->
+    <div id="welcome-view" class="bg-white rounded-3xl shadow-sm border border-slate-200/80 p-8 sm:p-12 text-center my-6">
+      <div class="w-20 h-20 bg-indigo-50 text-indigo-700 rounded-3xl flex items-center justify-center text-4xl mx-auto mb-6 shadow-inner">
+        <i class="fa-solid fa-trumpet"></i>
+        <i class="fa-solid fa-Compact-disc"></i>
+        <span class="text-3xl">🎺🎷</span>
+      </div>
+      <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 mb-3">毎日の練習を、確かな自信へ。</h2>
+      <p class="text-slate-600 text-sm sm:text-base max-w-lg mx-auto mb-8 leading-relaxed">
+        高精度クロマチックチューナー、演奏の録画・録音、日々の練習メニューや反省の記録をひとつに。Googleアカウントでログインして始めましょう。
+      </p>
+      <button id="welcome-login-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3.5 rounded-2xl text-base font-bold shadow-lg shadow-indigo-200 inline-flex items-center gap-3 transition transform active:scale-95">
+        <div class="bg-white p-1 rounded-full">
+          <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google" class="w-4 h-4">
+        </div>
+        <span>Googleアカウントでログイン</span>
+      </button>
+      <p class="text-xs text-slate-400 mt-4">※ GitHub Pagesで公開する場合、Firebaseコンソールの「Authentication > 設定 > 承認済みドメイン」にGitHub Pagesのドメインを追加してください。</p>
+    </div>
+
+    <!-- ログイン後のアプリ本体 -->
+    <div id="app-view" class="hidden space-y-6">
+      
+      <!-- タブナビゲーション -->
+      <nav class="grid grid-cols-3 gap-2 bg-slate-200/70 p-1.5 rounded-2xl">
+        <button data-tab="record" class="tab-btn active bg-white text-indigo-900 shadow-sm py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition">
+          <i class="fa-solid fa-pen-to-square text-indigo-600"></i>
+          <span>練習記録・録る</span>
+        </button>
+        <button data-tab="tuner" class="tab-btn text-slate-600 hover:text-slate-900 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition">
+          <i class="fa-solid fa-gauge-high text-amber-500"></i>
+          <span>チューナー</span>
+        </button>
+        <button data-tab="history" class="tab-btn text-slate-600 hover:text-slate-900 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition">
+          <i class="fa-solid fa-book-open text-emerald-600"></i>
+          <span>履歴一覧</span>
+        </button>
+      </nav>
+
+      <!-- ================= タブ1: 練習記録 & 録画・録音 ================= -->
+      <section id="tab-record" class="tab-content space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          
+          <!-- 左側：録画・録音スタジオ (5カラム) -->
+          <div class="lg:col-span-5 bg-white rounded-3xl shadow-sm border border-slate-200/80 p-5 sm:p-6 flex flex-col">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="font-bold text-slate-800 flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse"></span>
+                演奏の録画・録音
+              </h3>
+              <span id="rec-timer" class="font-mono text-sm font-bold bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg">00:00</span>
+            </div>
+
+            <!-- モード切替 (録音のみ / 録画+録音) -->
+            <div class="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-xl mb-4">
+              <button type="button" id="mode-audio-btn" class="rec-mode-btn bg-white text-indigo-700 shadow-sm py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                <i class="fa-solid fa-microphone"></i> 録音のみ
+              </button>
+              <button type="button" id="mode-video-btn" class="rec-mode-btn text-slate-600 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                <i class="fa-solid fa-video"></i> 録画＋録音
+              </button>
+            </div>
+
+            <!-- プレビュー / ビジュアライザー領域 -->
+            <div class="relative bg-slate-900 rounded-2xl overflow-hidden aspect-video flex items-center justify-center mb-4 border border-slate-800">
+              <!-- カメラプレビュー -->
+              <video id="camera-preview" class="w-full h-full object-cover hidden" autoplay muted playsinline></video>
+              <!-- 録画済み再生用 -->
+              <video id="recorded-video-player" class="w-full h-full object-contain hidden" controls playsinline></video>
+              <!-- 音声波形キャンバス -->
+              <canvas id="audio-visualizer" class="w-full h-full"></canvas>
+              <!-- ステータス表示 -->
+              <div id="media-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 p-4 text-center pointer-events-none">
+                <i class="fa-solid fa-wave-square text-3xl mb-2 text-indigo-400"></i>
+                <p class="text-xs">「記録開始」を押すとマイク/カメラを起動します</p>
+              </div>
+            </div>
+
+            <!-- 録音済みオーディオプレイヤー -->
+            <div id="recorded-audio-box" class="hidden mb-4 bg-indigo-50/70 p-3 rounded-xl border border-indigo-100">
+              <p class="text-xs font-bold text-indigo-900 mb-1.5 flex items-center gap-1.5">
+                <i class="fa-solid fa-circle-check text-emerald-500"></i> 収録完了（保存時に自動アップロード）
+              </p>
+              <audio id="recorded-audio-player" controls class="w-full h-9"></audio>
+            </div>
+
+            <!-- コントロールボタン -->
+            <div class="mt-auto flex items-center gap-2">
+              <button type="button" id="start-rec-btn" class="flex-1 bg-rose-600 hover:bg-rose-700 text-white py-3 rounded-xl text-sm font-bold shadow-sm flex items-center justify-center gap-2 transition">
+                <i class="fa-solid fa-circle"></i> 記録開始
+              </button>
+              <button type="button" id="stop-rec-btn" class="hidden flex-1 bg-slate-800 hover:bg-slate-900 text-white py-3 rounded-xl text-sm font-bold shadow-sm flex items-center justify-center gap-2 transition">
+                <i class="fa-solid fa-stop"></i> 停止
+              </button>
+              <button type="button" id="clear-media-btn" class="hidden px-3.5 py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-sm font-bold transition" title="撮り直す">
+                <i class="fa-solid fa-trash-can"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- 右側：練習ノート入力フォーム (7カラム) -->
+          <form id="practice-form" class="lg:col-span-7 bg-white rounded-3xl shadow-sm border border-slate-200/80 p-5 sm:p-6 space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 class="font-bold text-slate-800 text-base sm:text-lg">今日の練習記録を入力</h3>
+              <span id="today-date" class="text-xs font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg"></span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <!-- 部員名 -->
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">部員名 <span class="text-rose-500">*</span></label>
+                <input type="text" id="input-member" required placeholder="例：山田 太郎" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none text-sm transition">
+              </div>
+
+              <!-- 楽器 -->
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">担当楽器 <span class="text-rose-500">*</span></label>
+                <select id="input-instrument" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none text-sm bg-white transition">
+                  <option value="">楽器を選択してください</option>
+                  <optgroup label="木管楽器">
+                    <option value="ピッコロ / フルート">ピッコロ / フルート</option>
+                    <option value="オーボエ">オーボエ</option>
+                    <option value="ファゴット">ファゴット</option>
+                    <option value="クラリネット">クラリネット</option>
+                    <option value="バスクラリネット">バスクラリネット</option>
+                    <option value="アルトサックス">アルトサックス</option>
+                    <option value="テナーサックス">テナーサックス</option>
+                    <option value="バリトンサックス">バリトンサックス</option>
+                  </optgroup>
+                  <optgroup label="金管楽器">
+                    <option value="トランペット">トランペット</option>
+                    <option value="ホルン">ホルン</option>
+                    <option value="トロンボーン">トロンボーン</option>
+                    <option value="ユーフォニアム">ユーフォニアム</option>
+                    <option value="チューバ">チューバ</option>
+                  </optgroup>
+                  <optgroup label="弦楽器・打楽器">
+                    <option value="コントラバス">コントラバス</option>
+                    <option value="パーカッション（打楽器）">パーカッション（打楽器）</option>
+                    <option value="指揮・その他">指揮・その他</option>
+                  </optgroup>
+                </select>
+              </div>
+            </div>
+
+            <!-- 練習内容 -->
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">練習内容（基礎練・曲目・テンポなど） <span class="text-rose-500">*</span></label>
+              <textarea id="input-content" rows="3" required placeholder="例：ロングトーン（B♭スケール）、リップスラー、課題曲Aの16小節目〜32小節をテンポ80で部分練習" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none text-sm transition"></textarea>
+            </div>
+
+            <!-- 反省 -->
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">反省・課題点 <span class="text-rose-500">*</span></label>
+              <textarea id="input-reflection" rows="2" required placeholder="例：高音域で喉が締まり音程が上ずりやすい。ブレスのタイミングが遅れがちだった。" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none text-sm transition"></textarea>
+            </div>
+
+            <!-- 自己評価メモ & スコア -->
+            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/70 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="text-xs font-bold text-slate-700">今日の自己評価スコア</label>
+                <div class="flex items-center gap-1" id="rating-stars">
+                  <button type="button" data-val="1" class="star-btn text-xl text-amber-400 hover:scale-110 transition">★</button>
+                  <button type="button" data-val="2" class="star-btn text-xl text-amber-400 hover:scale-110 transition">★</button>
+                  <button type="button" data-val="3" class="star-btn text-xl text-amber-400 hover:scale-110 transition">★</button>
+                  <button type="button" data-val="4" class="star-btn text-xl text-slate-300 hover:scale-110 transition">★</button>
+                  <button type="button" data-val="5" class="star-btn text-xl text-slate-300 hover:scale-110 transition">★</button>
+                  <span id="rating-label" class="text-xs font-bold text-indigo-700 ml-2">3 / 5</span>
+                </div>
+                <input type="hidden" id="input-rating" value="3">
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">自己評価メモ（次回への目標・気づき）</label>
+                <textarea id="input-memo" rows="2" placeholder="例：腹式呼吸を意識した後半は音の響きが良くなった！明日はチューナーを見ながらロングトーンをする。" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none text-sm transition"></textarea>
+              </div>
+            </div>
+
+            <!-- 保存ボタン -->
+            <button type="submit" id="save-record-btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3.5 rounded-2xl text-sm sm:text-base font-bold shadow-md shadow-indigo-200 flex items-center justify-center gap-2 transition transform active:scale-[0.99]">
+              <i class="fa-solid fa-cloud-arrow-up"></i>
+              <span>練習記録とメディアを保存する</span>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- ================= タブ2: クロマチックチューナー ================= -->
+      <section id="tab-tuner" class="tab-content hidden">
+        <div class="max-w-xl mx-auto bg-white rounded-3xl shadow-sm border border-slate-200/80 p-6 sm:p-8 text-center">
+          <div class="flex items-center justify-between mb-6">
+            <h3 class="font-bold text-slate-800 text-lg flex items-center gap-2">
+              <i class="fa-solid fa-wave-square text-indigo-600"></i> クロマチックチューナー
+            </h3>
+            <!-- 基準ピッチ切替 (A4) -->
+            <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-xl">
+              <span class="text-xs font-bold text-slate-500">基準 A4:</span>
+              <button type="button" id="pitch-down" class="w-6 h-6 rounded-lg bg-white text-slate-700 font-bold text-xs shadow-sm hover:bg-slate-50">-</button>
+              <span id="base-pitch-val" class="text-xs font-mono font-bold text-indigo-900 w-12">442Hz</span>
+              <button type="button" id="pitch-up" class="w-6 h-6 rounded-lg bg-white text-slate-700 font-bold text-xs shadow-sm hover:bg-slate-50">+</button>
+            </div>
+          </div>
+
+          <!-- 移調楽器表記切替 -->
+          <div class="flex justify-center gap-2 mb-6">
+            <button type="button" data-trans="0" class="trans-btn active bg-indigo-600 text-white px-3 py-1 rounded-lg text-xs font-bold transition">実音 (C)</button>
+            <button type="button" data-trans="2" class="trans-btn bg-slate-100 text-slate-600 hover:bg-slate-200 px-3 py-1 rounded-lg text-xs font-bold transition">B♭管 (+2)</button>
+            <button type="button" data-trans="9" class="trans-btn bg-slate-100 text-slate-600 hover:bg-slate-200 px-3 py-1 rounded-lg text-xs font-bold transition">E♭管 (+9)</button>
+            <button type="button" data-trans="7" class="trans-btn bg-slate-100 text-slate-600 hover:bg-slate-200 px-3 py-1 rounded-lg text-xs font-bold transition">F管 (+7)</button>
+          </div>
+
+          <!-- メーターディスプレイ -->
+          <div class="relative bg-slate-900 rounded-3xl p-6 text-white mb-6 shadow-inner overflow-hidden">
+            <!-- チューニング合致インジケーター -->
+            <div id="tuner-status-badge" class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-400 mb-2 transition-colors">
+              待機中
+            </div>
+
+            <!-- 音名表示 -->
+            <div class="my-2 flex items-baseline justify-center gap-1">
+              <span id="tuner-note" class="text-6xl sm:text-7xl font-bold tracking-tight text-white font-mono">--</span>
+              <span id="tuner-octave" class="text-2xl font-bold text-slate-400 font-mono"></span>
+            </div>
+
+            <!-- 周波数 & セント値 -->
+            <div class="flex justify-center gap-6 text-xs font-mono text-slate-400 mb-6">
+              <span>周波数: <strong id="tuner-freq" class="text-slate-200">0.0 Hz</strong></span>
+              <span>ズレ: <strong id="tuner-cents" class="text-slate-200">0 cents</strong></span>
+            </div>
+
+            <!-- アナログ風メーター針 -->
+            <div class="relative h-28 w-full max-w-xs mx-auto flex items-end justify-center border-b border-slate-700">
+              <!-- 目盛り -->
+              <div class="absolute inset-x-0 bottom-0 h-24 flex justify-between items-end px-4 text-[10px] font-mono text-slate-500">
+                <span>-50</span>
+                <span>-25</span>
+                <span class="text-emerald-400 font-bold text-xs">▼ 0</span>
+                <span>+25</span>
+                <span>+50</span>
+              </div>
+              <!-- 中央の緑ゾーン -->
+              <div class="w-1.5 h-24 bg-emerald-500/30 rounded-t-full"></div>
+              <!-- 動く針 -->
+              <div id="tuner-needle" class="tuner-needle absolute bottom-0 w-1 h-24 bg-amber-400 rounded-full shadow-[0_0_10px_rgba(251,191,36,0.8)]" style="transform: rotate(0deg);"></div>
+              <div class="w-4 h-4 rounded-full bg-slate-300 z-10 -mb-2 border-2 border-slate-900"></div>
+            </div>
+          </div>
+
+          <!-- チューナー起動ボタン -->
+          <button type="button" id="toggle-tuner-btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3.5 rounded-2xl text-sm sm:text-base font-bold shadow-md transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-microphone"></i>
+            <span>チューナーを起動する</span>
+          </button>
+
+          <!-- 基準音再生（音叉機能） -->
+          <div class="mt-6 pt-5 border-t border-slate-100">
+            <p class="text-xs font-bold text-slate-500 mb-3">基準音を鳴らす（チューニング用トーン）</p>
+            <div class="flex flex-wrap justify-center gap-2">
+              <button type="button" data-freq-note="466.16" class="tone-btn px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-800 text-xs font-bold transition">実音 B♭4</button>
+              <button type="button" data-freq-note="440.00" class="tone-btn px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-800 text-xs font-bold transition">実音 A4</button>
+              <button type="button" data-freq-note="349.23" class="tone-btn px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-800 text-xs font-bold transition">実音 F4</button>
+              <button type="button" data-freq-note="261.63" class="tone-btn px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-800 text-xs font-bold transition">実音 C4</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= タブ3: 練習履歴一覧 ================= -->
+      <section id="tab-history" class="tab-content hidden space-y-4">
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-200/80 p-5 sm:p-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+            <div>
+              <h3 class="font-bold text-slate-800 text-lg">保存された練習記録</h3>
+              <p class="text-xs text-slate-500">部員の練習記録・録画・録音を振り返ることができます</p>
+            </div>
+            <!-- 楽器フィルター -->
+            <select id="filter-instrument" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 bg-slate-50 outline-none">
+              <option value="ALL">すべての楽器を表示</option>
+              <option value="ピッコロ / フルート">ピッコロ / フルート</option>
+              <option value="オーボエ">オーボエ</option>
+              <option value="ファゴット">ファゴット</option>
+              <option value="クラリネット">クラリネット</option>
+              <option value="バスクラリネット">バスクラリネット</option>
+              <option value="アルトサックス">アルトサックス</option>
+              <option value="テナーサックス">テナーサックス</option>
+              <option value="バリトンサックス">バリトンサックス</option>
+              <option value="トランペット">トランペット</option>
+              <option value="ホルン">ホルン</option>
+              <option value="トロンボーン">トロンボーン</option>
+              <option value="ユーフォニアム">ユーフォニアム</option>
+              <option value="チューバ">チューバ</option>
+              <option value="コントラバス">コントラバス</option>
+              <option value="パーカッション（打楽器）">パーカッション（打楽器）</option>
+            </select>
+          </div>
+
+          <!-- ローディング表示 -->
+          <div id="history-loading" class="text-center py-12 text-slate-400">
+            <i class="fa-solid fa-circle-notch fa-spin text-2xl mb-2 text-indigo-500"></i>
+            <p class="text-xs font-medium">記録を読み込んでいます...</p>
+          </div>
+
+          <!-- 空状態 -->
+          <div id="history-empty" class="hidden text-center py-12 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+            <i class="fa-regular fa-folder-open text-3xl text-slate-300 mb-2"></i>
+            <p class="text-sm font-bold text-slate-600">まだ練習記録がありません</p>
+            <p class="text-xs text-slate-400 mt-1">「練習記録・録る」タブから最初の記録を保存しましょう！</p>
+          </div>
+
+          <!-- 記録カードリスト -->
+          <div id="records-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Firebase SDK & アプリロジック -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, collection, addDoc, onSnapshot, deleteDoc, doc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-storage.js";
+
+    // ユーザー指定のFirebase設定
+    const firebaseConfig = {
+      apiKey: "AIzaSyBGZoor4c9lfppeT5ouE8ed6E4D8UXRHts",
+      authDomain: "suisougaku-e1442.firebaseapp.com",
+      projectId: "suisougaku-e1442",
+      storageBucket: "suisougaku-e1442.firebasestorage.app",
+      messagingSenderId: "774384025283",
+      appId: "1:774384025283:web:d9c8a6d28502831ecbec76"
+    };
+
+    // Firebase初期化
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const storage = getStorage(app);
+    const provider = new GoogleAuthProvider();
+
+    // グローバル状態
+    let currentUser = null;
+    let unsubscribeRecords = null;
+    let allRecords = [];
+    let deleteTarget = null;
+
+    // 録音・録画用変数
+    let recMode = 'audio'; // 'audio' or 'video'
+    let mediaStream = null;
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let recordedBlob = null;
+    let recTimerInterval = null;
+    let recSeconds = 0;
+    let visualizerAnimId = null;
+    let audioCtxVisualizer = null;
+
+    // チューナー用変数
+    let isTunerRunning = false;
+    let tunerAudioCtx = null;
+    let tunerAnalyser = null;
+    let tunerStream = null;
+    let tunerAnimId = null;
+    let baseA4 = 442; // 吹奏楽標準の442Hzをデフォルトに設定
+    let transposeOffset = 0; // 0: C, 2: Bb, 9: Eb, 7: F
+    let activeOscillator = null;
+
+    // ==================== ユーティリティ（トースト通知） ====================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        info: 'bg-slate-800 text-white'
+      };
+      const icons = {
+        success: 'fa-circle-check',
+        error: 'fa-circle-exclamation',
+        info: 'fa-circle-info'
+      };
+      toast.className = `${colors[type] || colors.info} px-4 py-3 rounded-2xl shadow-lg flex items-center gap-2.5 text-xs sm:text-sm font-bold pointer-events-auto transform transition-all duration-300 translate-y-2 opacity-0`;
+      toast.innerHTML = `<i class="fa-solid ${icons[type]}"></i><span>${message}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', '-translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3500);
+    }
+
+    // 今日の日付表示
+    const today = new Date();
+    document.getElementById('today-date').textContent = `${today.getFullYear()}年${today.getMonth() + 1}月${today.getDate()}日`;
+
+    // ==================== 認証処理 (Googleログイン) ====================
+    const handleLogin = async () => {
+      try {
+        await signInWithPopup(auth, provider);
+        showToast('ログインしました！', 'success');
+      } catch (error) {
+        console.error('Login error:', error);
+        if (error.code === 'auth/unauthorized-domain') {
+          showToast('このドメインはFirebaseで許可されていません。承認済みドメインに追加してください。', 'error');
+        } else {
+          showToast('ログインに失敗しました: ' + error.message, 'error');
+        }
+      }
+    };
+
+    document.getElementById('login-btn').addEventListener('click', handleLogin);
+    document.getElementById('welcome-login-btn').addEventListener('click', handleLogin);
+    document.getElementById('logout-btn').addEventListener('click', async () => {
+      await signOut(auth);
+      showToast('ログアウトしました', 'info');
+    });
+
+    onAuthStateChanged(auth, (user) => {
+      currentUser = user;
+      const loginBtn = document.getElementById('login-btn');
+      const userProfile = document.getElementById('user-profile');
+      const welcomeView = document.getElementById('welcome-view');
+      const appView = document.getElementById('app-view');
+
+      if (user) {
+        loginBtn.classList.add('hidden');
+        userProfile.classList.remove('hidden');
+        userProfile.classList.add('flex');
+        document.getElementById('user-name').textContent = user.displayName || '部員';
+        if (user.photoURL) {
+          document.getElementById('user-avatar').src = user.photoURL;
+        }
+        // 部員名フィールドが空なら自動入力
+        const memberInput = document.getElementById('input-member');
+        if (!memberInput.value && user.displayName) {
+          memberInput.value = user.displayName;
+        }
+
+        welcomeView.classList.add('hidden');
+        appView.classList.remove('hidden');
+        subscribeToRecords();
+      } else {
+        loginBtn.classList.remove('hidden');
+        userProfile.classList.add('hidden');
+        userProfile.classList.remove('flex');
+        welcomeView.classList.remove('hidden');
+        appView.classList.add('hidden');
+        if (unsubscribeRecords) {
+          unsubscribeRecords();
+          unsubscribeRecords = null;
+        }
+      }
+    });
+
+    // ==================== タブ切り替え ====================
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach(b => {
+          b.classList.remove('active', 'bg-white', 'text-indigo-900', 'shadow-sm');
+          b.classList.add('text-slate-600');
+        });
+        btn.classList.add('active', 'bg-white', 'text-indigo-900', 'shadow-sm');
+        btn.classList.remove('text-slate-600');
+
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+        document.getElementById(`tab-${target}`).classList.remove('hidden');
+
+        // チューナータブ以外に移動したらチューナーを自動停止
+        if (target !== 'tuner' && isTunerRunning) {
+          stopTuner();
+        }
+      });
+    });
+
+    // ==================== 自己評価スター選択 ====================
+    const ratingLabels = ['1 / 5 (要復習)', '2 / 5 (もう少し)', '3 / 5 (標準)', '4 / 5 (良い調子！)', '5 / 5 (完璧！)'];
+    document.querySelectorAll('.star-btn').forEach(star => {
+      star.addEventListener('click', () => {
+        const val = parseInt(star.dataset.val);
+        document.getElementById('input-rating').value = val;
+        document.getElementById('rating-label').textContent = ratingLabels[val - 1];
+        document.querySelectorAll('.star-btn').forEach(s => {
+          if (parseInt(s.dataset.val) <= val) {
+            s.classList.remove('text-slate-300');
+            s.classList.add('text-amber-400');
+          } else {
+            s.classList.remove('text-amber-400');
+            s.classList.add('text-slate-300');
+          }
+        });
+      });
+    });
+
+    // ==================== 録画・録音機能 ====================
+    const modeAudioBtn = document.getElementById('mode-audio-btn');
+    const modeVideoBtn = document.getElementById('mode-video-btn');
+    const cameraPreview = document.getElementById('camera-preview');
+    const recordedVideoPlayer = document.getElementById('recorded-video-player');
+    const recordedAudioBox = document.getElementById('recorded-audio-box');
+    const recordedAudioPlayer = document.getElementById('recorded-audio-player');
+    const audioVisualizer = document.getElementById('audio-visualizer');
+    const mediaPlaceholder = document.getElementById('media-placeholder');
+    const startRecBtn = document.getElementById('start-rec-btn');
+    const stopRecBtn = document.getElementById('stop-rec-btn');
+    const clearMediaBtn = document.getElementById('clear-media-btn');
+
+    function setRecMode(mode) {
+      if (mediaRecorder && mediaRecorder.state === 'recording') return;
+      recMode = mode;
+      if (mode === 'audio') {
+        modeAudioBtn.className = 'rec-mode-btn bg-white text-indigo-700 shadow-sm py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition';
+        modeVideoBtn.className = 'rec-mode-btn text-slate-600 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition';
+      } else {
+        modeVideoBtn.className = 'rec-mode-btn bg-white text-indigo-700 shadow-sm py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition';
+        modeAudioBtn.className = 'rec-mode-btn text-slate-600 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition';
+      }
+    }
+
+    modeAudioBtn.addEventListener('click', () => setRecMode('audio'));
+    modeVideoBtn.addEventListener('click', () => setRecMode('video'));
+
+    function drawAudioWave(stream) {
+      audioCtxVisualizer = new (window.AudioContext || window.webkitAudioContext)();
+      const source = audioCtxVisualizer.createMediaStreamSource(stream);
+      const analyser = audioCtxVisualizer.createAnalyser();
+      analyser.fftSize = 128;
+      source.connect(analyser);
+
+      const bufferLength = analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+      const ctx = audioVisualizer.getContext('2d');
+
+      function render() {
+        visualizerAnimId = requestAnimationFrame(render);
+        audioVisualizer.width = audioVisualizer.clientWidth;
+        audioVisualizer.height = audioVisualizer.clientHeight;
+        analyser.getByteFrequencyData(dataArray);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, audioVisualizer.width, audioVisualizer.height);
+
+        const barWidth = (audioVisualizer.width / bufferLength) * 2.2;
+        let x = 0;
+        for (let i = 0; i < bufferLength; i++) {
+          const barHeight = (dataArray[i] / 255) * audioVisualizer.height * 0.85;
+          ctx.fillStyle = `rgb(${99 + i * 2}, ${102 + dataArray[i] / 2}, 241)`;
+          ctx.fillRect(x, audioVisualizer.height - barHeight, barWidth - 2, barHeight);
+          x += barWidth;
+        }
+      }
+      render();
+    }
+
+    startRecBtn.addEventListener('click', async () => {
+      if (isTunerRunning) stopTuner();
+      resetRecordedMedia();
+
+      try {
+        const constraints = recMode === 'video'
+          ? { video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 360 } }, audio: true }
+          : { audio: true };
+
+        mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+        mediaPlaceholder.classList.add('hidden');
+
+        if (recMode === 'video') {
+          audioVisualizer.classList.add('hidden');
+          cameraPreview.classList.remove('hidden');
+          cameraPreview.srcObject = mediaStream;
+        } else {
+          cameraPreview.classList.add('hidden');
+          audioVisualizer.classList.remove('hidden');
+          drawAudioWave(mediaStream);
+        }
+
+        recordedChunks = [];
+        mediaRecorder = new MediaRecorder(mediaStream);
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) recordedChunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = () => {
+          const mimeType = recMode === 'video' ? 'video/webm' : 'audio/webm';
+          recordedBlob = new Blob(recordedChunks, { type: mimeType });
+          const url = URL.createObjectURL(recordedBlob);
+
+          if (recMode === 'video') {
+            cameraPreview.classList.add('hidden');
+            recordedVideoPlayer.classList.remove('hidden');
+            recordedVideoPlayer.src = url;
+          } else {
+            recordedAudioBox.classList.remove('hidden');
+            recordedAudioPlayer.src = url;
+            mediaPlaceholder.classList.remove('hidden');
+            mediaPlaceholder.innerHTML = '<i class="fa-solid fa-check-circle text-3xl mb-2 text-emerald-400"></i><p class="text-xs text-slate-200">録音データが準備できました</p>';
+          }
+          clearMediaBtn.classList.remove('hidden');
+        };
+
+        mediaRecorder.start();
+        startRecBtn.classList.add('hidden');
+        stopRecBtn.classList.remove('hidden');
+
+        recSeconds = 0;
+        document.getElementById('rec-timer').textContent = '00:00';
+        recTimerInterval = setInterval(() => {
+          recSeconds++;
+          const m = String(Math.floor(recSeconds / 60)).padStart(2, '0');
+          const s = String(recSeconds % 60).padStart(2, '0');
+          document.getElementById('rec-timer').textContent = `${m}:${s}`;
+        }, 1000);
+
+      } catch (err) {
+        console.error('Media access error:', err);
+        showToast('マイク・カメラのアクセスが許可されませんでした。ブラウザの設定を確認してください。', 'error');
+      }
+    });
+
+    stopRecBtn.addEventListener('click', () => {
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(track => track.stop());
+      }
+      clearInterval(recTimerInterval);
+      if (visualizerAnimId) cancelAnimationFrame(visualizerAnimId);
+      if (audioCtxVisualizer) audioCtxVisualizer.close();
+
+      stopRecBtn.classList.add('hidden');
+      startRecBtn.classList.remove('hidden');
+    });
+
+    function resetRecordedMedia() {
+      recordedBlob = null;
+      recordedChunks = [];
+      recordedVideoPlayer.classList.add('hidden');
+      recordedVideoPlayer.src = '';
+      recordedAudioBox.classList.add('hidden');
+      recordedAudioPlayer.src = '';
+      clearMediaBtn.classList.add('hidden');
+      document.getElementById('rec-timer').textContent = '00:00';
+      mediaPlaceholder.classList.remove('hidden');
+      mediaPlaceholder.innerHTML = '<i class="fa-solid fa-wave-square text-3xl mb-2 text-indigo-400"></i><p class="text-xs">「記録開始」を押すとマイク/カメラを起動します</p>';
+    }
+
+    clearMediaBtn.addEventListener('click', resetRecordedMedia);
+
+    // ==================== Firestore & Storage 保存処理 ====================
+    document.getElementById('practice-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!currentUser) {
+        showToast('ログインが必要です', 'error');
+        return;
+      }
+
+      const saveBtn = document.getElementById('save-record-btn');
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>保存・アップロード中...</span>';
+
+      try {
+        let mediaUrl = null;
+        let mediaStoragePath = null;
+        let savedMediaType = null;
+
+        // 録画・録音データがある場合はFirebase Storageへアップロード
+        if (recordedBlob) {
+          const ext = 'webm';
+          const fileName = `${Date.now()}_${recMode}.${ext}`;
+          mediaStoragePath = `brass_media/${currentUser.uid}/${fileName}`;
+          const storageRef = ref(storage, mediaStoragePath);
+          await uploadBytes(storageRef, recordedBlob);
+          mediaUrl = await getDownloadURL(storageRef);
+          savedMediaType = recMode;
+        }
+
+        // Firestoreへ練習記録を保存
+        const recordData = {
+          uid: currentUser.uid,
+          userPhoto: currentUser.photoURL || '',
+          memberName: document.getElementById('input-member').value.trim(),
+          instrument: document.getElementById('input-instrument').value,
+          content: document.getElementById('input-content').value.trim(),
+          reflection: document.getElementById('input-reflection').value.trim(),
+          rating: parseInt(document.getElementById('input-rating').value),
+          memo: document.getElementById('input-memo').value.trim(),
+          mediaUrl: mediaUrl,
+          mediaType: savedMediaType,
+          mediaStoragePath: mediaStoragePath,
+          createdAt: serverTimestamp(),
+          createdAtMs: Date.now()
+        };
+
+        await addDoc(collection(db, 'brass_practice_records'), recordData);
+
+        showToast('練習記録を保存しました！', 'success');
+        
+        // フォームとメディアをリセット（部員名と楽器は連続入力しやすいように残す）
+        document.getElementById('input-content').value = '';
+        document.getElementById('input-reflection').value = '';
+        document.getElementById('input-memo').value = '';
+        resetRecordedMedia();
+
+        // 履歴タブへ自動移動
+        document.querySelector('[data-tab="history"]').click();
+
+      } catch (err) {
+        console.error('Save error:', err);
+        showToast('保存に失敗しました。Firebaseのルール設定を確認してください: ' + err.message, 'error');
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> <span>練習記録とメディアを保存する</span>';
+      }
+    });
+
+    // ==================== Firestore 履歴リアルタイム取得 ====================
+    function subscribeToRecords() {
+      const loadingEl = document.getElementById('history-loading');
+      loadingEl.classList.remove('hidden');
+
+      unsubscribeRecords = onSnapshot(
+        collection(db, 'brass_practice_records'),
+        (snapshot) => {
+          loadingEl.classList.add('hidden');
+          allRecords = snapshot.docs.map(docSnap => ({
+            id: docSnap.id,
+            ...docSnap.data()
+          }));
+          // 新しい順に並び替え（メモリ内ソート）
+          allRecords.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+          renderRecords();
+        },
+        (error) => {
+          loadingEl.classList.add('hidden');
+          console.error('Firestore read error:', error);
+          showToast('データの読み込みに失敗しました: ' + error.message, 'error');
+        }
+      );
+    }
+
+    document.getElementById('filter-instrument').addEventListener('change', renderRecords);
+
+    function renderRecords() {
+      const listEl = document.getElementById('records-list');
+      const emptyEl = document.getElementById('history-empty');
+      const filterVal = document.getElementById('filter-instrument').value;
+
+      const filtered = filterVal === 'ALL'
+        ? allRecords
+        : allRecords.filter(r => r.instrument === filterVal);
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = '';
+        emptyEl.classList.remove('hidden');
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      listEl.innerHTML = filtered.map(rec => {
+        const dateObj = rec.createdAtMs ? new Date(rec.createdAtMs) : new Date();
+        const dateStr = `${dateObj.getFullYear()}/${dateObj.getMonth() + 1}/${dateObj.getDate()} ${String(dateObj.getHours()).padStart(2, '0')}:${String(dateObj.getMinutes()).padStart(2, '0')}`;
+        const stars = '★'.repeat(rec.rating || 3) + '☆'.repeat(5 - (rec.rating || 3));
+        const isOwner = currentUser && rec.uid === currentUser.uid;
+
+        let mediaHtml = '';
+        if (rec.mediaUrl) {
+          if (rec.mediaType === 'video') {
+            mediaHtml = `
+              <div class="mt-3 rounded-xl overflow-hidden bg-slate-900 border border-slate-200">
+                <video src="${rec.mediaUrl}" controls playsinline class="w-full max-h-48 object-contain"></video>
+              </div>`;
+          } else {
+            mediaHtml = `
+              <div class="mt-3 bg-indigo-50/70 p-2.5 rounded-xl border border-indigo-100">
+                <p class="text-[11px] font-bold text-indigo-800 mb-1"><i class="fa-solid fa-headphones"></i> 録音データ</p>
+                <audio src="${rec.mediaUrl}" controls class="w-full h-8"></audio>
+              </div>`;
+          }
+        }
+
+        return `
+          <article class="bg-slate-50/70 rounded-2xl p-4 sm:p-5 border border-slate-200/90 flex flex-col justify-between hover:shadow-md transition">
+            <div>
+              <div class="flex items-start justify-between gap-2 mb-3">
+                <div>
+                  <span class="inline-block px-2.5 py-0.5 rounded-lg bg-indigo-100 text-indigo-800 text-xs font-bold mb-1">
+                    ${escapeHtml(rec.instrument)}
+                  </span>
+                  <h4 class="font-bold text-slate-900 text-base">${escapeHtml(rec.memberName)}</h4>
+                </div>
+                <div class="text-right">
+                  <div class="text-amber-400 text-sm tracking-tighter">${stars}</div>
+                  <time class="text-[11px] text-slate-400 font-mono">${dateStr}</time>
+                </div>
+              </div>
+
+              <div class="space-y-2.5 text-xs sm:text-sm">
+                <div class="bg-white p-3 rounded-xl border border-slate-100">
+                  <p class="text-[11px] font-bold text-slate-400 mb-0.5">練習内容</p>
+                  <p class="text-slate-700 whitespace-pre-wrap leading-relaxed">${escapeHtml(rec.content)}</p>
+                </div>
+
+                <div class="bg-white p-3 rounded-xl border border-slate-100">
+                  <p class="text-[11px] font-bold text-rose-500 mb-0.5">反省・課題</p>
+                  <p class="text-slate-700 whitespace-pre-wrap leading-relaxed">${escapeHtml(rec.reflection)}</p>
+                </div>
+
+                ${rec.memo ? `
+                <div class="bg-amber-50/60 p-3 rounded-xl border border-amber-100">
+                  <p class="text-[11px] font-bold text-amber-700 mb-0.5">自己評価メモ</p>
+                  <p class="text-slate-700 whitespace-pre-wrap leading-relaxed">${escapeHtml(rec.memo)}</p>
+                </div>` : ''}
+              </div>
+
+              ${mediaHtml}
+            </div>
+
+            ${isOwner ? `
+            <div class="mt-4 pt-3 border-t border-slate-200/70 flex justify-end">
+              <button type="button" onclick="window.requestDeleteRecord('${rec.id}', '${rec.mediaStoragePath || ''}')" class="text-xs text-slate-400 hover:text-rose-600 font-medium flex items-center gap-1 transition">
+                <i class="fa-solid fa-trash-can"></i> 削除
+              </button>
+            </div>` : ''}
+          </article>
+        `;
+      }).join('');
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return str.replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    // 削除確認モーダル処理
+    window.requestDeleteRecord = (id, storagePath) => {
+      deleteTarget = { id, storagePath };
+      const modal = document.getElementById('confirm-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    };
+
+    document.getElementById('cancel-delete-btn').addEventListener('click', () => {
+      deleteTarget = null;
+      const modal = document.getElementById('confirm-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    });
+
+    document.getElementById('confirm-delete-btn').addEventListener('click', async () => {
+      if (!deleteTarget) return;
+      const { id, storagePath } = deleteTarget;
+      const modal = document.getElementById('confirm-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+
+      try {
+        if (storagePath) {
+          const fileRef = ref(storage, storagePath);
+          await deleteObject(fileRef).catch(e => console.warn('Storage file already deleted:', e));
+        }
+        await deleteDoc(doc(db, 'brass_practice_records', id));
+        showToast('記録を削除しました', 'success');
+      } catch (err) {
+        console.error('Delete error:', err);
+        showToast('削除に失敗しました: ' + err.message, 'error');
+      }
+      deleteTarget = null;
+    });
+
+    // ==================== クロマチックチューナー機能 (Web Audio API) ====================
+    const noteStrings = ["C", "C#", "D", "E♭", "E", "F", "F#", "G", "A♭", "A", "B♭", "B"];
+
+    // 基準ピッチ変更 (440Hz - 445Hz)
+    document.getElementById('pitch-down').addEventListener('click', () => {
+      if (baseA4 > 438) {
+        baseA4--;
+        document.getElementById('base-pitch-val').textContent = `${baseA4}Hz`;
+      }
+    });
+    document.getElementById('pitch-up').addEventListener('click', () => {
+      if (baseA4 < 446) {
+        baseA4++;
+        document.getElementById('base-pitch-val').textContent = `${baseA4}Hz`;
+      }
+    });
+
+    // 移調切替
+    document.querySelectorAll('.trans-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        transposeOffset = parseInt(btn.dataset.trans);
+        document.querySelectorAll('.trans-btn').forEach(b => {
+          b.className = 'trans-btn bg-slate-100 text-slate-600 hover:bg-slate-200 px-3 py-1 rounded-lg text-xs font-bold transition';
+        });
+        btn.className = 'trans-btn active bg-indigo-600 text-white px-3 py-1 rounded-lg text-xs font-bold transition';
+      });
+    });
+
+    // 自己相関アルゴリズムによる高精度ピッチ検出
+    function autoCorrelate(buf, sampleRate) {
+      let SIZE = buf.length;
+      let rms = 0;
+      for (let i = 0; i < SIZE; i++) {
+        const val = buf[i];
+        rms += val * val;
+      }
+      rms = Math.sqrt(rms / SIZE);
+      if (rms < 0.015) return -1; // 音が小さすぎる場合は無視
+
+      let r1 = 0, r2 = SIZE - 1, thres = 0.2;
+      for (let i = 0; i < SIZE / 2; i++) {
+        if (Math.abs(buf[i]) < thres) { r1 = i; break; }
+      }
+      for (let i = 1; i < SIZE / 2; i++) {
+        if (Math.abs(buf[SIZE - i]) < thres) { r2 = SIZE - i; break; }
+      }
+
+      buf = buf.slice(r1, r2);
+      SIZE = buf.length;
+
+      const c = new Array(SIZE).fill(0);
+      for (let i = 0; i < SIZE; i++) {
+        for (let j = 0; j < SIZE - i; j++) {
+          c[i] = c[i] + buf[j] * buf[j + i];
+        }
+      }
+
+      let d = 0;
+      while (c[d] > c[d + 1]) d++;
+      let maxval = -1, maxpos = -1;
+      for (let i = d; i < SIZE; i++) {
+        if (c[i] > maxval) {
+          maxval = c[i];
+          maxpos = i;
+        }
+      }
+      let T0 = maxpos;
+
+      // 放物線補間で精度向上
+      const x1 = c[T0 - 1], x2 = c[T0], x3 = c[T0 + 1];
+      const a = (x1 + x3 - 2 * x2) / 2;
+      const b = (x3 - x1) / 2;
+      if (a) T0 = T0 - b / (2 * a);
+
+      return sampleRate / T0;
+    }
+
+    function updateTuner() {
+      if (!isTunerRunning) return;
+      const buf = new Float32Array(tunerAnalyser.fftSize);
+      tunerAnalyser.getFloatTimeDomainData(buf);
+      const ac = autoCorrelate(buf, tunerAudioCtx.sampleRate);
+
+      const noteEl = document.getElementById('tuner-note');
+      const octaveEl = document.getElementById('tuner-octave');
+      const freqEl = document.getElementById('tuner-freq');
+      const centsEl = document.getElementById('tuner-cents');
+      const needleEl = document.getElementById('tuner-needle');
+      const badgeEl = document.getElementById('tuner-status-badge');
+
+      if (ac !== -1 && ac > 40 && ac < 2500) {
+        const noteNum = 12 * (Math.log(ac / baseA4) / Math.log(2)) + 69;
+        const roundedNote = Math.round(noteNum);
+        const cents = Math.floor((noteNum - roundedNote) * 100);
+
+        const displayNoteIndex = (roundedNote + transposeOffset) % 12;
+        const octave = Math.floor((roundedNote + transposeOffset) / 12) - 1;
+
+        noteEl.textContent = noteStrings[displayNoteIndex];
+        octaveEl.textContent = octave;
+        freqEl.textContent = `${ac.toFixed(1)} Hz`;
+        centsEl.textContent = `${cents > 0 ? '+' : ''}${cents} cents`;
+
+        // 針の角度 (-50度 〜 +50度)
+        const angle = Math.max(-50, Math.min(50, cents));
+        needleEl.style.transform = `rotate(${angle}deg)`;
+
+        if (Math.abs(cents) <= 5) {
+          badgeEl.textContent = 'ぴったり！(Just)';
+          badgeEl.className = 'inline-block px-3 py-1 rounded-full text-xs font-bold bg-emerald-500 text-white mb-2';
+          needleEl.className = 'tuner-needle absolute bottom-0 w-1.5 h-24 bg-emerald-400 rounded-full shadow-[0_0_12px_rgba(52,211,153,0.9)]';
+        } else if (cents < -5) {
+          badgeEl.textContent = '低い (Flat ♭)';
+          badgeEl.className = 'inline-block px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 mb-2';
+          needleEl.className = 'tuner-needle absolute bottom-0 w-1 h-24 bg-amber-400 rounded-full';
+        } else {
+          badgeEl.textContent = '高い (Sharp #)';
+          badgeEl.className = 'inline-block px-3 py-1 rounded-full text-xs font-bold bg-rose-500/20 text-rose-300 mb-2';
+          needleEl.className = 'tuner-needle absolute bottom-0 w-1 h-24 bg-rose-400 rounded-full';
+        }
+      }
+
+      tunerAnimId = requestAnimationFrame(updateTuner);
+    }
+
+    async function startTuner() {
+      try {
+        tunerStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        tunerAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const source = tunerAudioCtx.createMediaStreamSource(tunerStream);
+        tunerAnalyser = tunerAudioCtx.createAnalyser();
+        tunerAnalyser.fftSize = 2048;
+        source.connect(tunerAnalyser);
+
+        isTunerRunning = true;
+        const btn = document.getElementById('toggle-tuner-btn');
+        btn.innerHTML = '<i class="fa-solid fa-stop"></i> <span>チューナーを停止する</span>';
+        btn.classList.replace('bg-indigo-600', 'bg-slate-800');
+        btn.classList.replace('hover:bg-indigo-700', 'hover:bg-slate-900');
+
+        document.getElementById('tuner-status-badge').textContent = '音を出してください...';
+        updateTuner();
+      } catch (err) {
+        console.error('Tuner mic error:', err);
+        showToast('マイクの使用が許可されませんでした', 'error');
+      }
+    }
+
+    function stopTuner() {
+      isTunerRunning = false;
+      if (tunerAnimId) cancelAnimationFrame(tunerAnimId);
+      if (tunerStream) tunerStream.getTracks().forEach(t => t.stop());
+      if (tunerAudioCtx) tunerAudioCtx.close();
+
+      const btn = document.getElementById('toggle-tuner-btn');
+      btn.innerHTML = '<i class="fa-solid fa-microphone"></i> <span>チューナーを起動する</span>';
+      btn.classList.replace('bg-slate-800', 'bg-indigo-600');
+      btn.classList.replace('hover:bg-slate-900', 'hover:bg-indigo-700');
+
+      document.getElementById('tuner-status-badge').textContent = '待機中';
+      document.getElementById('tuner-status-badge').className = 'inline-block px-3 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-400 mb-2';
+      document.getElementById('tuner-needle').style.transform = 'rotate(0deg)';
+    }
+
+    document.getElementById('toggle-tuner-btn').addEventListener('click', () => {
+      if (isTunerRunning) stopTuner();
+      else startTuner();
+    });
+
+    // 基準音（トーンジェネレーター）再生
+    document.querySelectorAll('.tone-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const base440Freq = parseFloat(btn.dataset.freqNote);
+        // 基準A4の設定に合わせて周波数を補正
+        const adjustedFreq = base440Freq * (baseA4 / 440);
+
+        if (activeOscillator) {
+          activeOscillator.stop();
+          activeOscillator = null;
+          document.querySelectorAll('.tone-btn').forEach(b => b.classList.remove('bg-indigo-600', 'text-white'));
+          if (btn.dataset.playing === 'true') {
+            btn.dataset.playing = 'false';
+            return;
+          }
+        }
+
+        document.querySelectorAll('.tone-btn').forEach(b => b.dataset.playing = 'false');
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle'; // 管楽器に近い柔らかい倍音を含む三角波
+        osc.frequency.setValueAtTime(adjustedFreq, ctx.currentTime);
+        gain.gain.setValueAtTime(0.25, ctx.currentTime);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+
+        activeOscillator = osc;
+        btn.dataset.playing = 'true';
+        btn.classList.add('bg-indigo-600', 'text-white');
+      });
+    });
+  </script>
+</body>
+</html>
